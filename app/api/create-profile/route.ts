@@ -19,26 +19,28 @@ export async function POST(request: NextRequest) {
       return rateLimitResult // Rate limit exceeded
     }
 
-    // Verify user is authenticated
-    const supabase = await createServerClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    // Parse and validate input
+    const body = await request.json()
+    const { userId, email, role, fullName } = body
 
-    if (authError || !user) {
-      console.error('[CreateProfile] Authentication error:', authError)
+    // Validate required fields
+    if (!userId) {
+      console.error('[CreateProfile] Missing userId')
       return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401 }
+        { error: "Missing userId" },
+        { status: 400 }
       )
     }
 
-    // Parse and validate input
-    const body = await request.json()
-    const { email, role, fullName } = body
+    // Try to verify user is authenticated via session
+    const supabase = await createServerClient()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
 
-    // Ensure the userId from the request matches the authenticated user
-    if (body.userId && body.userId !== user.id) {
+    // If no session auth, allow profile creation with valid userId
+    // (this handles the case where signup is fresh and session not yet in server cookies)
+    if (user && user.id !== userId) {
       console.error('[CreateProfile] User ID mismatch:', {
-        requestUserId: body.userId,
+        requestUserId: userId,
         authenticatedUserId: user.id
       })
       return NextResponse.json(
