@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
     const { data: profileData, error: profileError } = await serviceClient
       .from('profiles')
       .upsert({
-        id: user.id,
+        id: userId,
         email: email.toLowerCase().trim(),
         role: role,
         full_name: fullName.trim()
@@ -98,8 +98,8 @@ export async function POST(request: NextRequest) {
       const { error: couponError } = await serviceClient
         .from('employee_coupons')
         .insert({
-          employee_id: user.id,
-          code: `EMP${user.id.slice(0, 8).toUpperCase()}`,
+          employee_id: userId,
+          code: `EMP${userId.slice(0, 8).toUpperCase()}`,
           discount_percent: 20,
           is_active: true
         })
