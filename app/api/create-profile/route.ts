@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
     }
 
     console.log('[CreateProfile] Profile created successfully', {
-      userId: user.id,
+      userId: userId,
       email,
       role
     })
