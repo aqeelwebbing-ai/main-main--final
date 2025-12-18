@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf'
 import { createClient } from '@/lib/supabase/server'
 import { NextRequest, NextResponse } from 'next/server'
+import { storePdfInStorage, initializePdfBucket } from '@/lib/pdf/storage'
 
 export async function GET(
   _request: NextRequest,
@@ -9,7 +10,7 @@ export async function GET(
   try {
     const { id } = await params
     const supabase = await createClient()
-    
+
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -34,8 +35,8 @@ export async function GET(
       .single()
 
     if (letter.status !== 'approved') {
-      return NextResponse.json({ 
-        error: 'Only approved letters can be downloaded as PDF' 
+      return NextResponse.json({
+        error: 'Only approved letters can be downloaded as PDF'
       }, { status: 403 })
     }
 
@@ -43,6 +44,17 @@ export async function GET(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
+    // Check if PDF already exists in storage
+    if (letter.pdf_url) {
+      console.log('[PDF] Using cached PDF URL:', letter.pdf_url)
+      return NextResponse.json({
+        success: true,
+        pdf_url: letter.pdf_url,
+        cached: true
+      })
+    }
+
+    // Generate PDF
     const content = letter.final_content || letter.ai_draft_content || ''
     const safeTitle = letter.title?.trim() || 'letter'
     const fileName = `${safeTitle.replace(/[^a-z0-9]/gi, '_') || 'letter'}.pdf`
@@ -57,7 +69,7 @@ export async function GET(
         .select('is_licensed_attorney')
         .eq('id', letter.reviewed_by)
         .single()
-      
+
       if (reviewer?.is_licensed_attorney) {
         footerReviewText = 'This document has been reviewed by a licensed attorney.'
         footerDisclaimer = 'This does not constitute an attorney-client relationship.'
@@ -97,16 +109,51 @@ export async function GET(
     })
 
     const pdfBytes = doc.output('arraybuffer')
+    const pdfBuffer = Buffer.from(pdfBytes)
 
-    return new NextResponse(Buffer.from(pdfBytes), {
-      headers: {
-        'Content-Type': 'application/pdf',
-        'Content-Disposition': `inline; filename="${fileName}"`
-      }
+    // Initialize storage bucket
+    await initializePdfBucket(supabase)
+
+    // Store PDF in Supabase Storage
+    const storageResult = await storePdfInStorage(supabase, {
+      userId: letter.user_id,
+      letterId: id,
+      fileName: fileName,
+      pdfBuffer: pdfBuffer,
+      contentType: 'application/pdf',
     })
 
+    if (storageResult.success && storageResult.pdf_url) {
+      // Update letter record with pdf_url
+      const { error: updateError } = await supabase
+        .from('letters')
+        .update({ pdf_url: storageResult.pdf_url })
+        .eq('id', id)
+
+      if (updateError) {
+        console.error('[PDF] Failed to update pdf_url in database:', updateError)
+        // Continue anyway - PDF was generated successfully
+      }
+
+      console.log('[PDF] PDF stored successfully:', storageResult.pdf_url)
+      return NextResponse.json({
+        success: true,
+        pdf_url: storageResult.pdf_url,
+        cached: false
+      })
+    } else {
+      console.warn('[PDF] Storage failed, returning inline PDF:', storageResult.error)
+      // Fallback: return PDF inline if storage fails
+      return new NextResponse(pdfBuffer, {
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `inline; filename="${fileName}"`
+        }
+      })
+    }
+
   } catch (error) {
-    console.error('[v0] PDF generation error:', error)
+    console.error('[PDF] PDF generation error:', error)
     return NextResponse.json(
       { error: 'Failed to generate PDF' },
       { status: 500 }

@@ -17,6 +17,8 @@
     "save": "npm run commit -- \"Auto-save: $(date)\" && npm run push"
   },
   "dependencies": {
+    "@sentry/nextjs": "^7.91.0",
+    "@sentry/react": "^7.91.0",
     "@ai-sdk/openai": "^2.0.71",
     "@google/generative-ai": "^0.24.1",
     "@hookform/resolvers": "^3.10.0",
